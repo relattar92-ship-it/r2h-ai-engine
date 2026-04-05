@@ -1,0 +1,19 @@
+{
+    "logs": [
+        {
+            "outputFile": "io.r2h.engine.app-mergeDebugResources-25:/values-ldltr-v21/values-ldltr-v21.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\relat\\.gradle\\caches\\8.11.1\\transforms\\6e40f489b7aee21bd2cd534e9c23b127\\transformed\\appcompat-1.7.0\\res\\values-ldltr-v21\\values-ldltr-v21.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "112",
+                        "endOffsets": "163"
+                    }
+                }
+            ]
+        }
+    ]
+}

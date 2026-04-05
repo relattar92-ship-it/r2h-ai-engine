@@ -1,0 +1,2 @@
+io.r2h.engine.test:style/WhiteBackgroundTheme = 0x7f010001
+io.r2h.engine.test:style/WhiteBackgroundDialogTheme = 0x7f010000

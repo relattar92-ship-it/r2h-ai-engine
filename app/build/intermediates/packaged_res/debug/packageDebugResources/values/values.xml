@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1A1A2E</color>
+    <string name="app_name">R2H AI Engine</string>
+    <string name="notification_channel_description">Persistent notification while the AI inference engine is running</string>
+    <string name="notification_channel_name">Engine Service</string>
+    <string name="notification_text_generating">Generating…</string>
+    <string name="notification_text_idle">Engine is running and ready</string>
+    <string name="notification_title">R2H AI Engine</string>
+    <string name="status_connected_format">API v%1$d · %2$s · Model: %3$s</string>
+    <string name="status_disconnected">Not connected to engine service</string>
+    <string name="status_error">Error reading engine status</string>
+    <string name="status_no_model">none</string>
+    <style name="Theme.R2HEngine" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">#1A1A2E</item>
+        <item name="colorPrimaryDark">#1A1A2E</item>
+        <item name="colorAccent">#FFFFFF</item>
+        <item name="android:windowBackground">#10131A</item>
+        <item name="android:statusBarColor">#10131A</item>
+        <item name="android:navigationBarColor">#10131A</item>
+    </style>
+</resources>

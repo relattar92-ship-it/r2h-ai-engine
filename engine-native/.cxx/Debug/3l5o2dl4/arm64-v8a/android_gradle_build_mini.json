@@ -1,0 +1,27 @@
+{
+  "buildFiles": [
+    "E:\\Projects\\r2h-ai-engine\\engine-native\\src\\main\\cpp\\CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "C:\\Users\\relat\\AppData\\Local\\Android\\Sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+      "-C",
+      "E:\\Projects\\r2h-ai-engine\\engine-native\\.cxx\\Debug\\3l5o2dl4\\arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "C:\\Users\\relat\\AppData\\Local\\Android\\Sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+    "-C",
+    "E:\\Projects\\r2h-ai-engine\\engine-native\\.cxx\\Debug\\3l5o2dl4\\arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "r2h_native::@6890427a1f51a3e7e1df": {
+      "artifactName": "r2h_native",
+      "abi": "arm64-v8a",
+      "output": "E:\\Projects\\r2h-ai-engine\\engine-native\\build\\intermediates\\cxx\\Debug\\3l5o2dl4\\obj\\arm64-v8a\\libr2h_native.so",
+      "runtimeFiles": []
+    }
+  }
+}

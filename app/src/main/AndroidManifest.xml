@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Required for EngineService to run as a foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Required to post the persistent engine status notification on Android 13+. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Required to start a foreground service of type dataSync. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <!-- Binding permission. Only apps signed with the same certificate may bind. -->
+    <permission
+        android:name="r2h.permission.BIND_ENGINE"
+        android:protectionLevel="signature" />
+
+    <application
+        android:name=".EngineApplication"
+        android:label="R2H AI Engine"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@style/Theme.R2HEngine">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".EngineService"
+            android:exported="true"
+            android:process=":engine"
+            android:permission="r2h.permission.BIND_ENGINE"
+            android:foregroundServiceType="dataSync" />
+
+    </application>
+
+</manifest>

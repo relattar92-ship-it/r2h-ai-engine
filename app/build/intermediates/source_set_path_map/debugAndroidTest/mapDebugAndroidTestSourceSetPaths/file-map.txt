@@ -1,0 +1,6 @@
+io.r2h.engine.test.app-tracing-1.2.0-0 C:\Users\relat\.gradle\caches\8.11.1\transforms\52b472842a1f2cc4ac42c67b17c319b5\transformed\tracing-1.2.0\res
+io.r2h.engine.test.app-core-1.6.1-1 C:\Users\relat\.gradle\caches\8.11.1\transforms\e614f35ba686b91773e8adc9e3dfc4af\transformed\core-1.6.1\res
+io.r2h.engine.test.app-androidTest-2 E:\Projects\r2h-ai-engine\app\build\generated\res\resValues\androidTest\debug
+io.r2h.engine.test.app-mergeDebugAndroidTestResources-3 E:\Projects\r2h-ai-engine\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\merged.dir
+io.r2h.engine.test.app-mergeDebugAndroidTestResources-4 E:\Projects\r2h-ai-engine\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\stripped.dir
+io.r2h.engine.test.app-debugAndroidTest-5 E:\Projects\r2h-ai-engine\app\build\intermediates\merged_res\debugAndroidTest\mergeDebugAndroidTestResources
