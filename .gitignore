@@ -1,0 +1,45 @@
+# Build outputs
+build/
+**/build/
+*.class
+*.jar
+*.aar
+
+# Gradle
+.gradle/
+local.properties
+gradle.properties.local
+
+# Android
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# IntelliJ / Android Studio
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# NDK
+*.so
+*.o
+*.a
+*.ko
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# GGUF model files — too large for git
+*.gguf
+*.bin
+*.ggml
