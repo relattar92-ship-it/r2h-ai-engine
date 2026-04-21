@@ -32,12 +32,19 @@ import io.r2h.engine.api.model.ModelRuntimeState
 import io.r2h.engine.api.model.ModelValidationState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.File
 
 private const val TAG = "EngineServiceImpl"
 private const val TRACE_TAG = "AI_ENGINE_TRACE"
+
+// Default timeout for inferModal() flow collection. Callers may override via
+// request.params["engine.timeoutMs"]. Audio STT can be slow on large files;
+// 5 minutes covers most practical cases without blocking indefinitely.
+private const val DEFAULT_INFER_MODAL_TIMEOUT_MS = 300_000L
 
 /**
  * Implementation of the [IR2hEngineService] AIDL interface.
@@ -250,9 +257,41 @@ class EngineServiceImpl(
             return
         }
 
+        // Guard: modality in the request must match the descriptor's declared modality.
+        // A mismatch means the caller is pointing an image model at an audio request
+        // (or similar), which would produce incorrect or zero output at best.
+        val requestedModality = request.modality.uppercase()
+        if (requestedModality != "TEXT" && requestedModality != descriptor.modality.name) {
+            try {
+                callback.onError(
+                    EngineError(
+                        ErrorStage.MODEL_VALIDATION,
+                        ErrorCode.REQUEST_INVALID,
+                        "Request modality '$requestedModality' does not match model modality '${descriptor.modality.name}'.",
+                    ),
+                )
+            } catch (_: RemoteException) { }
+            return
+        }
+
+        // Guard: IMAGE and AUDIO requests must supply at least one input artifact.
+        // Without an input ref, the engine has nothing to run on.
+        if (requestedModality in setOf("IMAGE", "AUDIO") && request.inputRefs.isEmpty()) {
+            try {
+                callback.onError(
+                    EngineError(
+                        ErrorStage.MODEL_VALIDATION,
+                        ErrorCode.REQUEST_INVALID,
+                        "A $requestedModality request must include at least one input reference in inputRefs.",
+                    ),
+                )
+            } catch (_: RemoteException) { }
+            return
+        }
+
         val inputParts: List<InferenceInput.Part> = buildList {
             for (ref in request.inputRefs) {
-                when (request.modality.uppercase()) {
+                when (requestedModality) {
                     "IMAGE" -> add(InferenceInput.Part.Image(
                         InferenceInput.ArtifactRef(ref = ref, mimeType = "image/*"),
                     ))
@@ -294,16 +333,33 @@ class EngineServiceImpl(
             metadata = request.params,
         )
 
+        val timeoutMs = request.params["engine.timeoutMs"]?.toLongOrNull()
+            ?: DEFAULT_INFER_MODAL_TIMEOUT_MS
+
         ioScope.launch(Dispatchers.IO) {
             try {
-                runtime.execute(descriptor, inferenceInput).collect { output ->
-                    val result = mapInferenceOutputToResult(output)
-                    try {
-                        callback.onResult(result)
-                    } catch (_: RemoteException) {
-                        return@collect
+                withTimeout(timeoutMs) {
+                    runtime.execute(descriptor, inferenceInput).collect { output ->
+                        val result = mapInferenceOutputToResult(output)
+                        try {
+                            callback.onResult(result)
+                        } catch (_: RemoteException) {
+                            return@collect
+                        }
                     }
                 }
+            } catch (_: TimeoutCancellationException) {
+                Log.w(TAG, "inferModal: request ${request.requestId} timed out after ${timeoutMs}ms")
+                runtime.cancel(request.requestId)
+                try {
+                    callback.onError(
+                        EngineError(
+                            ErrorStage.INFERENCE,
+                            ErrorCode.INFERENCE_TIMEOUT,
+                            "Request timed out after ${timeoutMs}ms.",
+                        ),
+                    )
+                } catch (_: RemoteException) { }
             } catch (t: Throwable) {
                 Log.e(TAG, "inferModal: inference failed for ${request.requestId}", t)
                 try {
