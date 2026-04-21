@@ -378,6 +378,85 @@ class EngineServiceInferModalTest {
         assertEquals(emptyList<String>(), imageState.loadedModelIds)
     }
 
+    // ─── Part H: Client-readable task types ──────────────────────────────────
+
+    @Test
+    fun `truth snapshot IMAGE modality exposes supportedTaskTypes from loaded model descriptor`() {
+        val modelFile = tempFolder.newFile("resnet50.onnx")
+        val descriptor = imageDescriptor(modelFile, backendKey = "onnx-image",
+            supportedTaskTypes = setOf(TaskType.IMAGE_UNDERSTANDING, TaskType.CLASSIFICATION))
+            .copy(modality = Modality.IMAGE)
+        val runtime = CapturingRuntime(backendKey = "onnx-image", loadedModelIds = setOf(descriptor.id))
+        val service = serviceWithCatalog(
+            catalogRecords = listOf(
+                ModelCatalogRecord(descriptor, 0L, installed = true, validationState = ModelValidationState.VALID)
+            ),
+            runtimes = listOf(runtime),
+        )
+
+        val snapshot = service.getEngineTruthSnapshot()
+        val imageState = snapshot.modalityState.find { it.modality == "IMAGE" }
+
+        assertNotNull(imageState)
+        assertTrue(
+            "IMAGE state must include IMAGE_UNDERSTANDING; got ${imageState!!.supportedTaskTypes}",
+            imageState.supportedTaskTypes.contains("IMAGE_UNDERSTANDING"),
+        )
+        assertTrue(
+            "IMAGE state must include CLASSIFICATION; got ${imageState.supportedTaskTypes}",
+            imageState.supportedTaskTypes.contains("CLASSIFICATION"),
+        )
+    }
+
+    @Test
+    fun `truth snapshot IMAGE supportedTaskTypes is empty when no model is loaded`() {
+        val modelFile = tempFolder.newFile("vit-small.onnx")
+        val descriptor = imageDescriptor(modelFile, backendKey = "onnx-image",
+            supportedTaskTypes = setOf(TaskType.IMAGE_UNDERSTANDING))
+            .copy(modality = Modality.IMAGE)
+        // Runtime reports nothing loaded
+        val runtime = CapturingRuntime(backendKey = "onnx-image", loadedModelIds = emptySet())
+        val service = serviceWithCatalog(
+            catalogRecords = listOf(
+                ModelCatalogRecord(descriptor, 0L, installed = true, validationState = ModelValidationState.VALID)
+            ),
+            runtimes = listOf(runtime),
+        )
+
+        val snapshot = service.getEngineTruthSnapshot()
+        val imageState = snapshot.modalityState.find { it.modality == "IMAGE" }
+
+        assertNotNull(imageState)
+        assertTrue(
+            "supportedTaskTypes must be empty when nothing is loaded; got ${imageState!!.supportedTaskTypes}",
+            imageState.supportedTaskTypes.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `truth snapshot AUDIO modality exposes SPEECH_TO_TEXT when whisper model is loaded`() {
+        val modelFile = tempFolder.newFile("whisper-base.onnx")
+        val descriptor = audioDescriptor(modelFile, backendKey = "onnx-audio",
+            supportedTaskTypes = setOf(TaskType.SPEECH_TO_TEXT))
+            .copy(modality = Modality.AUDIO)
+        val runtime = CapturingRuntime(backendKey = "onnx-audio", loadedModelIds = setOf(descriptor.id))
+        val service = serviceWithCatalog(
+            catalogRecords = listOf(
+                ModelCatalogRecord(descriptor, 0L, installed = true, validationState = ModelValidationState.VALID)
+            ),
+            runtimes = listOf(runtime),
+        )
+
+        val snapshot = service.getEngineTruthSnapshot()
+        val audioState = snapshot.modalityState.find { it.modality == "AUDIO" }
+
+        assertNotNull(audioState)
+        assertEquals(
+            listOf("SPEECH_TO_TEXT"),
+            audioState!!.supportedTaskTypes,
+        )
+    }
+
     @Test
     fun `truth snapshot IMAGE and AUDIO modalities are independent of text active model`() {
         // Regression: buildModalityState must not bleed the single orchestrator activeModelId

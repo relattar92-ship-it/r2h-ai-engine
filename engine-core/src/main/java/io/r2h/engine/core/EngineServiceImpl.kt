@@ -894,6 +894,19 @@ class EngineServiceImpl(
             // The active model in this modality is the first loaded model.
             val activeInModality = loadedInModality.firstOrNull()
 
+            // Derive the supported task types from the loaded models' descriptors so that
+            // clients can discover what they can request without inspecting each model.
+            // Empty supportedTaskTypes on a descriptor means "no restriction" — we propagate
+            // that as an empty union so the client knows to try any task type.
+            val loadedDescriptors = group
+                .filter { it.descriptor.id in loadedInModality }
+                .map { it.descriptor }
+            val supportedTaskTypes = loadedDescriptors
+                .flatMap { it.supportedTaskTypes }
+                .map { it.name }
+                .distinct()
+                .sorted()
+
             val lastRuntimeError = runtimeState?.lastFailure?.let { failure ->
                 EngineError(
                     ErrorStage.BACKEND,
@@ -912,6 +925,7 @@ class EngineServiceImpl(
                 loadedModelIds = loadedInModality,
                 activeRequestCount = runtimeState?.activeRequestCount ?: 0,
                 lastError = lastRuntimeError,
+                supportedTaskTypes = supportedTaskTypes,
             )
         }
     }
@@ -964,6 +978,10 @@ class EngineServiceImpl(
             "TOKENIZER_UNSUPPORTED" -> ErrorCode.TOKENIZER_UNSUPPORTED
             "TOKENIZER_INIT_FAILED" -> ErrorCode.TOKENIZER_INIT_FAILED
             "MODEL_CONTRACT_UNSUPPORTED" -> ErrorCode.MODEL_CONTRACT_UNSUPPORTED
+            // Modality-specific contract failures surfaced by RealImageOnnxEngine and
+            // RealWhisperOnnxEngine when the loaded model has no valid tensor I/O contract.
+            "IMAGE_CONTRACT_UNSUPPORTED"  -> ErrorCode.IMAGE_CONTRACT_UNSUPPORTED
+            "AUDIO_PROCESSOR_UNSUPPORTED" -> ErrorCode.AUDIO_PROCESSOR_UNSUPPORTED
             "BACKEND_SELECTION_FAILED" -> ErrorCode.BACKEND_SELECTION_FAILED
             "BACKEND_INIT_FAILED" -> ErrorCode.BACKEND_INIT_FAILED
             "SESSION_CREATION_FAILED" -> ErrorCode.SESSION_CREATION_FAILED
