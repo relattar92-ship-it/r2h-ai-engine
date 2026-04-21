@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_splash"
+    android:fitsSystemWindows="true">
+
+    <!-- Particle/stars canvas layer (drawn in code) -->
+    <io.r2h.engine.splash.StarFieldView
+        android:id="@+id/star_field"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0" />
+
+    <!-- Outer pulsing glow ring -->
+    <ImageView
+        android:id="@+id/iv_glow_ring"
+        android:layout_width="320dp"
+        android:layout_height="320dp"
+        android:layout_gravity="center"
+        android:layout_marginBottom="80dp"
+        android:src="@drawable/ic_glow_ring_static"
+        android:alpha="0"
+        android:scaleType="fitCenter" />
+
+    <!-- Central content -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <!-- Title: R2H -->
+        <TextView
+            android:id="@+id/tv_r2h"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="R2H"
+            android:textSize="68sp"
+            android:fontFamily="sans-serif-condensed"
+            android:textStyle="bold"
+            android:letterSpacing="0.14"
+            android:textColor="#E8F8FF"
+            android:shadowColor="#1ACBE8"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="24"
+            android:alpha="0"
+            android:translationY="-40dp"
+            app:layout_constraintBottom_toTopOf="@+id/tv_nexus"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintVertical_chainStyle="packed"
+            app:layout_constraintVertical_bias="0.28" />
+
+        <!-- Title: NEXUS -->
+        <TextView
+            android:id="@+id/tv_nexus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="N E X U S"
+            android:textSize="32sp"
+            android:fontFamily="sans-serif-medium"
+            android:textStyle="normal"
+            android:letterSpacing="0.38"
+            android:textColor="#A0E8FF"
+            android:shadowColor="#1ACBE8"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="16"
+            android:alpha="0"
+            android:translationY="-20dp"
+            android:layout_marginTop="2dp"
+            app:layout_constraintBottom_toTopOf="@+id/iv_brain"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/tv_r2h" />
+
+        <!-- Brain icon -->
+        <ImageView
+            android:id="@+id/iv_brain"
+            android:layout_width="220dp"
+            android:layout_height="220dp"
+            android:src="@drawable/ic_brain_nexus"
+            android:scaleType="fitCenter"
+            android:alpha="0"
+            android:scaleX="0.4"
+            android:scaleY="0.4"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="24dp"
+            app:layout_constraintBottom_toTopOf="@+id/tv_tagline"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/tv_nexus" />
+
+        <!-- Tagline -->
+        <TextView
+            android:id="@+id/tv_tagline"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="THE MIND BEHIND EVERYTHING"
+            android:textSize="14sp"
+            android:fontFamily="sans-serif"
+            android:textStyle="normal"
+            android:letterSpacing="0.22"
+            android:textColor="#78C8E0"
+            android:shadowColor="#1ACBE8"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="8"
+            android:alpha="0"
+            android:translationY="20dp"
+            android:layout_marginBottom="80dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/iv_brain" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Full-screen lightning flash overlay -->
+    <View
+        android:id="@+id/v_lightning_flash"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#1ACBE8"
+        android:alpha="0"
+        android:clickable="false" />
+
+</FrameLayout>
+
