@@ -8,6 +8,8 @@ import android.util.Log
 import io.r2h.engine.api.IR2hEngineService
 import io.r2h.engine.api.IR2hGenerateCallback
 import io.r2h.engine.api.IModalInferenceCallback
+import io.r2h.engine.api.ISessionOrchestratorCallback
+import io.r2h.engine.api.model.SessionContext
 import io.r2h.engine.api.model.ClientSessionRegistration
 import io.r2h.engine.api.model.ConnectedAppInfo
 import io.r2h.engine.api.model.ConnectionState
@@ -71,6 +73,7 @@ class EngineServiceImpl(
     },
     private val clientSessionRegistry: ClientSessionRegistry = ClientSessionRegistry(),
     private val enginePackageName: String = "",
+    private val toolRegistry: ToolRegistry = ToolRegistry(),
 ) : IR2hEngineService.Stub() {
 
     private val queue = RequestQueue()
@@ -81,6 +84,7 @@ class EngineServiceImpl(
         taskRouter = taskRouter,
         eventSink = eventSink,
     )
+    private val sessionOrchestrator = SessionOrchestrator(toolRegistry = toolRegistry)
     private val ioScope = scope
 
     @Volatile
@@ -373,6 +377,122 @@ class EngineServiceImpl(
         }
 
         clientSessionRegistry.recordRequestStarted(allowedCaller.packageName)
+    }
+
+    override fun orchestrateSession(context: SessionContext, callback: ISessionOrchestratorCallback) {
+        val callerUid = Binder.getCallingUid()
+        val caller = callerValidator.validate(callerUid)
+
+        val allowedCaller = when (caller) {
+            is CallerValidationResult.Allowed -> caller
+            is CallerValidationResult.Denied -> {
+                Log.w(TAG, "orchestrateSession: security rejection uid=$callerUid reason=${caller.reason}")
+                eventSink.onSecurityRejection(callerUid, caller.reason)
+                try {
+                    callback.onError(
+                        EngineError(
+                            ErrorStage.SECURITY,
+                            ErrorCode.PERMISSION_DENIED,
+                            "Caller is not authorized: ${caller.reason}",
+                        ),
+                    )
+                } catch (_: RemoteException) { }
+                return
+            }
+        }
+
+        recordCallerActivity(packageName = allowedCaller.packageName, capability = "ORCHESTRATE_SESSION")
+
+        // Resolve which model and runtime to use for this orchestration call.
+        val modelId = context.modelId.takeIf { it.isNotBlank() } ?: orchestrator.activeModelId()
+        if (modelId == null) {
+            try {
+                callback.onError(
+                    EngineError(
+                        ErrorStage.ENGINE,
+                        ErrorCode.MODEL_NOT_LOADED,
+                        "No model is loaded. Load a model before calling orchestrateSession.",
+                    ),
+                )
+            } catch (_: RemoteException) { }
+            return
+        }
+
+        val descriptor = runBlocking(Dispatchers.IO) {
+            modelDescriptorPort.resolveDescriptor(modelId)
+        }
+        if (descriptor == null) {
+            try {
+                callback.onError(
+                    EngineError(
+                        ErrorStage.MODEL_VALIDATION,
+                        ErrorCode.MODEL_NOT_FOUND,
+                        "Model '$modelId' not found.",
+                    ),
+                )
+            } catch (_: RemoteException) { }
+            return
+        }
+
+        val runtime = runtimeRegistry.getRuntime(descriptor.backendKey)
+        if (runtime == null) {
+            try {
+                callback.onError(
+                    EngineError(
+                        ErrorStage.ENGINE,
+                        ErrorCode.NO_ACTIVE_RUNTIME,
+                        "No runtime found for backend '${descriptor.backendKey}'.",
+                    ),
+                )
+            } catch (_: RemoteException) { }
+            return
+        }
+
+        if (runtime.getLoadState(descriptor.id) !is LoadState.Loaded) {
+            try {
+                callback.onError(
+                    EngineError(
+                        ErrorStage.ENGINE,
+                        ErrorCode.MODEL_NOT_LOADED,
+                        "Model '$modelId' is not loaded in runtime '${descriptor.backendKey}'.",
+                    ),
+                )
+            } catch (_: RemoteException) { }
+            return
+        }
+
+        val timeoutMs = context.params["engine.timeoutMs"]?.toLongOrNull()
+            ?: DEFAULT_INFER_MODAL_TIMEOUT_MS
+
+        ioScope.launch(Dispatchers.IO) {
+            try {
+                withTimeout(timeoutMs) {
+                    sessionOrchestrator.orchestrate(context, runtime, descriptor, callback)
+                }
+            } catch (_: TimeoutCancellationException) {
+                Log.w(TAG, "orchestrateSession: request ${context.requestId} timed out after ${timeoutMs}ms")
+                try {
+                    callback.onError(
+                        EngineError(
+                            ErrorStage.INFERENCE,
+                            ErrorCode.INFERENCE_TIMEOUT,
+                            "Orchestration request timed out after ${timeoutMs}ms.",
+                        ),
+                    )
+                } catch (_: RemoteException) { }
+            } catch (t: Throwable) {
+                Log.e(TAG, "orchestrateSession: failed for ${context.requestId}", t)
+                try {
+                    callback.onError(
+                        EngineError(
+                            ErrorStage.INFERENCE,
+                            ErrorCode.INFERENCE_FAILED,
+                            t.message ?: "Orchestration failed.",
+                        ),
+                    )
+                } catch (_: RemoteException) { }
+            }
+        }
     }
 
     fun refreshModelList() {
