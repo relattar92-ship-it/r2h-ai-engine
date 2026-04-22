@@ -8,9 +8,5 @@ package io.r2h.engine.core
  * and must return null if the model is not found or fails validation.
  */
 fun interface ModelResolverPort {
-    /**
-     * Suspending call — runs on [kotlinx.coroutines.Dispatchers.IO] internally.
-     * Returns the absolute path to the validated GGUF file, or null on failure.
-     */
-    suspend fun resolveValidatedPath(modelId: String): String?
+    fun resolveValidatedPath(modelId: String): String?
 }

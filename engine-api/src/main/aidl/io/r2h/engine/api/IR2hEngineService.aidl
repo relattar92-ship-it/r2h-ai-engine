@@ -1,7 +1,8 @@
 // Primary IPC interface between client apps and the R2H AI Engine service.
 //
 // Version history:
-//   API_VERSION 1 — initial release
+//   API_VERSION 1 — initial release (generate, cancel, warmup, status, listModels)
+//   API_VERSION 2 — multimodal inference, client sessions, truth snapshot, orchestration
 //
 // Versioning rules:
 //   - Adding new methods is allowed. New methods must be added at the END of the
@@ -16,49 +17,96 @@
 package io.r2h.engine.api;
 
 import io.r2h.engine.api.IR2hGenerateCallback;
-import io.r2h.engine.api.model.GenerateRequest;
+import io.r2h.engine.api.IModalInferenceCallback;
+import io.r2h.engine.api.ISessionOrchestratorCallback;
+import io.r2h.engine.api.model.AiDecisionResult;
+import io.r2h.engine.api.model.ClientSessionRegistration;
+import io.r2h.engine.api.model.EngineDashboardSnapshot;
+import io.r2h.engine.api.model.EngineError;
 import io.r2h.engine.api.model.EngineStatus;
+import io.r2h.engine.api.model.EngineTruthSnapshot;
+import io.r2h.engine.api.model.GenerateRequest;
+import io.r2h.engine.api.model.ModalInferenceRequest;
 import io.r2h.engine.api.model.ModelInfo;
+import io.r2h.engine.api.model.ModelLoadStatus;
+import io.r2h.engine.api.model.SessionContext;
 
 interface IR2hEngineService {
 
-    // The integer API version baked into this build of engine-api.
-    // Clients compare this with their own compiled-in constant to detect mismatches.
-    const int API_VERSION = 1;
+    // ── V1 methods ─────────────────────────────────────────────────────────────
+    // Do NOT reorder or remove anything in the V1 block.
 
-    // Returns API_VERSION as declared above. Safe to call immediately after binding.
+    // The integer API version baked into this build of engine-api.
+    const int API_VERSION = 2;
+
+    // Returns API_VERSION. Safe to call immediately after binding.
     int getApiVersion();
 
     // Returns a snapshot of the engine's current operational state.
-    // Never blocks. Returns UNAVAILABLE state if the engine is mid-initialization.
     EngineStatus getEngineStatus();
 
-    // Returns the list of GGUF model files currently known to the model-manager.
-    // An empty list is returned (not null) if no models are installed.
+    // Returns known model files from model-manager. Empty list if none installed.
     List<ModelInfo> listInstalledModels();
 
-    // Submits a generation request. The engine queues it and begins processing
-    // asynchronously. Progress and results are delivered via callback.
-    //
-    // Preconditions:
-    //   - request.modelId must match a loaded model (isLoaded == true in ModelInfo).
-    //   - request.requestId must be unique per client session. Duplicate IDs are
-    //     rejected with EngineError(INTERNAL_ERROR).
-    //   - Queue capacity is 10. Requests beyond capacity are rejected immediately
-    //     with EngineError(QUEUE_FULL); callback.onError is called before return.
-    //
-    // The callback binder is held weakly. If the client process dies, the engine
-    // detects the dead binder and cancels the associated request internally.
+    // Submits a text generation request (legacy path). Queued; results via callback.
+    // Queue capacity = 10; excess requests receive EngineError(QUEUE_FULL).
     oneway void generate(in GenerateRequest request, IR2hGenerateCallback callback);
 
-    // Requests cancellation of an in-progress or queued generation.
-    // If the request is found, the engine will deliver callback.onComplete with
-    // finishReason == CANCELLED as the terminal event. No-op if requestId is unknown.
+    // Requests cancellation of a queued or in-progress generate() request.
+    // Delivers onComplete(CANCELLED) as the terminal event. No-op if unknown.
     oneway void cancel(String requestId);
 
-    // Instructs the engine to load the specified model into memory if not already
-    // loaded, so that the first generate() call on that model is faster.
-    // Fire-and-forget. No callback. Errors during warmup are silently absorbed;
-    // they will surface as typed errors on the first generate() call.
+    // Warms up (pre-loads) a model. Fire-and-forget; errors surface on first use.
     oneway void warmup(String modelId);
+
+    // ── V2 methods ─────────────────────────────────────────────────────────────
+    // Call getApiVersion() >= 2 before calling any method below this line.
+
+    // Liveness check. Returns SystemClock.elapsedRealtime() from the engine process.
+    long ping();
+
+    // Returns the current model-load status: state, progress percent, error message.
+    ModelLoadStatus getModelLoadStatus();
+
+    // Returns a dashboard snapshot: engine status + load status + models + integrations.
+    EngineDashboardSnapshot getEngineDashboard();
+
+    // Registers a client session. Returns an opaque session ID for use in heartbeat
+    // and unregister calls. Repeated registration from the same package is allowed;
+    // each call creates a new independent session record.
+    String registerClientSession(in ClientSessionRegistration registration);
+
+    // Updates the last-seen timestamp for a client session. Call periodically
+    // (recommended: every 15 seconds) to keep the session marked as live.
+    oneway void heartbeatClientSession(String sessionId);
+
+    // Removes a client session record. No-op if sessionId is unknown.
+    oneway void unregisterClientSession(String sessionId);
+
+    // Returns the full authoritative engine state snapshot. Includes runtime info,
+    // per-model states, active integrations, live sessions, and per-modality states.
+    EngineTruthSnapshot getEngineTruthSnapshot();
+
+    // Submits a multimodal inference request. Supports text, image, audio, and
+    // video inputs depending on the loaded model's declared capabilities.
+    // Results are delivered token-by-token (streaming) via callback.onResult().
+    oneway void inferModal(in ModalInferenceRequest request, IModalInferenceCallback callback);
+
+    // Registers a model file that was imported by the user (e.g. via file picker).
+    // Returns the model ID assigned by model-manager. Refreshes the model catalog.
+    String registerImportedModel(String absolutePath);
+
+    // ── V2 orchestration ───────────────────────────────────────────────────────
+
+    // Submits a session context to the AI orchestration layer. The engine:
+    //   1. Builds a structured prompt from the session context and tool catalog
+    //   2. Runs inference against the active model (or context.modelId if set)
+    //   3. Parses the model's response into a typed AiDecisionResult
+    //   4. Delivers the result via callback.onDecision()
+    //
+    // If the model produces intermediate thinking output, zero or more
+    // callback.onThinkingChunk() calls may precede the final onDecision().
+    //
+    // On failure, callback.onError() is called and onDecision() is NOT called.
+    oneway void orchestrateSession(in SessionContext context, ISessionOrchestratorCallback callback);
 }
