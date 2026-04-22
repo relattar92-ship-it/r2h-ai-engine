@@ -6,40 +6,26 @@ package io.r2h.engine.api.model
  * parsing the human-readable [EngineError.message] string.
  */
 enum class ErrorCode {
-
-    /**
-     * The engine's request queue (capacity 10) is at maximum depth.
-     * The submitted request was rejected. Caller should back off and retry
-     * after a short delay, or surface a "busy" state to the user.
-     */
     QUEUE_FULL,
-
-    /**
-     * No model is currently loaded in the engine process.
-     * Caller should call [io.r2h.engine.api.IR2hEngineService.warmup] with the
-     * desired modelId and wait for [EngineStatus.state] to become IDLE before
-     * retrying.
-     */
     MODEL_NOT_LOADED,
-
-    /**
-     * The [GenerateRequest.modelId] does not match any installed model.
-     * Caller should call [io.r2h.engine.api.IR2hEngineService.listInstalledModels]
-     * to refresh the available model list.
-     */
     MODEL_NOT_FOUND,
-
-    /**
-     * The engine did not produce the first token within the allowed timeout window.
-     * This is a recoverable error; the caller may retry the request.
-     */
+    MODEL_NOT_LOADABLE,
     INFERENCE_TIMEOUT,
-
-    /**
-     * An unexpected error occurred inside the engine process. Details are in
-     * [EngineError.message]. This code covers JNI crashes, out-of-memory conditions,
-     * and other unclassified failures. The engine remains operational after returning
-     * this error; the failed request is simply discarded.
-     */
+    INFERENCE_FAILED,
     INTERNAL_ERROR,
+    PERMISSION_DENIED,
+    REQUEST_INVALID,
+    NO_ACTIVE_RUNTIME,
+
+    // Model load structured error codes
+    IMPORT_INVALID_STRUCTURE,
+    IMPORT_MISSING_SIDECARS,
+    TOKENIZER_UNSUPPORTED,
+    TOKENIZER_INIT_FAILED,
+    MODEL_CONTRACT_UNSUPPORTED,
+    IMAGE_CONTRACT_UNSUPPORTED,
+    AUDIO_PROCESSOR_UNSUPPORTED,
+    BACKEND_SELECTION_FAILED,
+    BACKEND_INIT_FAILED,
+    SESSION_CREATION_FAILED,
 }

@@ -6,8 +6,10 @@ import io.r2h.engine.api.model.EngineError
 import io.r2h.engine.api.model.EngineStateCode
 import io.r2h.engine.api.model.EngineStatus
 import io.r2h.engine.api.model.ErrorCode
+import io.r2h.engine.api.model.ErrorStage
 import io.r2h.engine.api.model.FinishReason
 import io.r2h.engine.api.model.GenerateResponse
+import io.r2h.engine.api.model.ModelLoadStatus
 import io.r2h.engine.nativebridge.NativeErrorCode
 import io.r2h.engine.nativebridge.NativeFinishCode
 import io.r2h.engine.nativebridge.NativeGenerateResult
@@ -25,20 +27,142 @@ private const val DEFAULT_MAX_TOKENS = 512
 private const val DEFAULT_TEMPERATURE = 0.7f
 
 internal class InferenceOrchestrator(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val queue: RequestQueue,
+    private val runtimeRegistry: RuntimeRegistry,
+    private val taskRouter: TaskRouter,
     private val eventSink: InferenceEventSink = InferenceEventSink.NoOp,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _state = MutableStateFlow<OrchestratorState>(OrchestratorState.Unavailable)
     val state: StateFlow<OrchestratorState> = _state.asStateFlow()
 
+    // Legacy native context handle (used by the generate() path)
     private var contextHandle: Long = 0L
-    private var loadedModelId: String? = null
+
+    @Volatile private var activeDescriptor: ModelDescriptor? = null
+    @Volatile private var loadedModelIdInternal: String? = null
+    @Volatile private var loadStatusState: String = "Idle"
+    @Volatile private var loadProgressPercent: Int = 0
+    @Volatile private var loadErrorMessage: String? = null
+    @Volatile private var lastSuccessfulInferenceEpochMs: Long? = null
+    @Volatile private var lastErrorInternal: EngineError? = null
+    @Volatile private var loadStartEpochMs: Long = 0L
 
     init {
         scope.launch(dispatcher) { consumeLoop() }
     }
+
+    // region Status accessors
+
+    fun activeModelId(): String? = activeDescriptor?.id ?: loadedModelIdInternal
+
+    fun activeBackendId(): String? = activeDescriptor?.backendKey
+
+    fun activeBackendLabel(): String? = activeDescriptor?.backendKey?.let { key ->
+        runtimeRegistry.getRuntime(key)?.descriptor?.displayName
+    }
+
+    fun isReadyForInference(): Boolean {
+        val state = _state.value
+        return (state == OrchestratorState.Idle) && (activeDescriptor != null || contextHandle != 0L)
+    }
+
+    fun lastSuccessfulInferenceEpochMs(): Long? = lastSuccessfulInferenceEpochMs
+
+    fun lastError(): EngineError? = lastErrorInternal
+
+    fun currentLoadStatus(): ModelLoadStatus = ModelLoadStatus(
+        modelId = activeDescriptor?.id ?: loadedModelIdInternal,
+        state = loadStatusState,
+        progressPercent = loadProgressPercent,
+        errorMessage = loadErrorMessage,
+    )
+
+    fun currentStatus(): EngineStatus = EngineStatus(
+        state = when (_state.value) {
+            is OrchestratorState.Idle -> EngineStateCode.IDLE
+            is OrchestratorState.Generating -> EngineStateCode.GENERATING
+            is OrchestratorState.LoadingModel -> EngineStateCode.LOADING_MODEL
+            is OrchestratorState.Unavailable -> EngineStateCode.UNAVAILABLE
+        },
+        loadedModelId = activeDescriptor?.id ?: loadedModelIdInternal,
+        activeRequestCount = queue.pendingCount,
+    )
+
+    // endregion
+
+    // region Model loading
+
+    fun loadModel(descriptor: ModelDescriptor) {
+        val modelId = descriptor.id
+        loadStartEpochMs = System.currentTimeMillis()
+        _state.value = OrchestratorState.LoadingModel(modelId)
+        loadStatusState = "Loading"
+        loadProgressPercent = 0
+        loadErrorMessage = null
+
+        val runtime = runtimeRegistry.getRuntime(descriptor.backendKey)
+        if (runtime == null) {
+            val msg = "No runtime registered for backend '${descriptor.backendKey}'"
+            Log.e(TAG, "loadModel: $msg")
+            _state.value = OrchestratorState.Unavailable
+            loadStatusState = "Failed"
+            loadErrorMessage = msg
+            lastErrorInternal = EngineError(ErrorStage.ENGINE, ErrorCode.NO_ACTIVE_RUNTIME, msg)
+            eventSink.onModelLoadFailed(modelId, msg)
+            return
+        }
+
+        scope.launch(Dispatchers.IO) {
+            val result = runtime.loadModel(descriptor)
+            val elapsed = System.currentTimeMillis() - loadStartEpochMs
+            when (result) {
+                is LoadResult.Success -> {
+                    activeDescriptor = descriptor
+                    loadedModelIdInternal = modelId
+                    loadStatusState = "Loaded"
+                    loadProgressPercent = 100
+                    _state.value = OrchestratorState.Idle
+                    lastErrorInternal = null
+                    eventSink.onModelLoaded(modelId, elapsed)
+                    Log.i(TAG, "Model loaded via BackendRuntime: $modelId (${elapsed}ms)")
+
+                    // Also initialise legacy native context if this is a llama-cpp backend
+                    if (descriptor.backendKey == "llama-cpp") {
+                        val source = descriptor.source
+                        if (source is ModelDescriptor.Source.Local) {
+                            val handle = NativeInferenceEngine.createContext(
+                                source.artifactRef,
+                                descriptor.constraints.maxContextWindow,
+                                4,
+                            )
+                            if (handle != 0L) {
+                                contextHandle = handle
+                                Log.i(TAG, "Native context created for legacy generate() path")
+                            }
+                        }
+                    }
+                }
+                is LoadResult.Failure -> {
+                    _state.value = OrchestratorState.Unavailable
+                    loadStatusState = "Failed"
+                    loadErrorMessage = result.message
+                    lastErrorInternal = EngineError(
+                        ErrorStage.MODEL_LOADING,
+                        ErrorCode.MODEL_NOT_LOADABLE,
+                        result.message,
+                    )
+                    eventSink.onModelLoadFailed(modelId, result.message)
+                    Log.e(TAG, "loadModel failed for $modelId: ${result.message}")
+                }
+            }
+        }
+    }
+
+    // endregion
+
+    // region Legacy generate() queue path
 
     private suspend fun consumeLoop() {
         for (internalRequest in queue.receiveChannel) {
@@ -97,6 +221,9 @@ internal class InferenceOrchestrator(
         )
 
         val totalMs = System.currentTimeMillis() - startMs
+        if (nativeResult.errorCode == NativeErrorCode.SUCCESS) {
+            lastSuccessfulInferenceEpochMs = System.currentTimeMillis()
+        }
         dispatchResult(
             ir = ir,
             result = nativeResult,
@@ -136,7 +263,7 @@ internal class InferenceOrchestrator(
         totalMs: Long,
     ) {
         eventSink.onInferenceCompleted(
-            modelId = loadedModelId ?: "unknown",
+            modelId = activeDescriptor?.id ?: loadedModelIdInternal ?: "unknown",
             callerUid = ir.callerUid,
             promptTokenCount = result.promptTokenCount,
             generatedTokenCount = result.generatedTokenCount,
@@ -198,7 +325,7 @@ internal class InferenceOrchestrator(
 
     private fun deliverError(ir: InferenceRequest, code: ErrorCode, message: String) {
         try {
-            ir.callback.onError(ir.request.requestId, EngineError(code, message))
+            ir.callback.onError(ir.request.requestId, EngineError(ErrorStage.INFERENCE, code, message))
         } catch (e: RemoteException) {
             Log.w(TAG, "Client died before onError for ${ir.request.requestId}")
         }
@@ -211,38 +338,5 @@ internal class InferenceOrchestrator(
         }
     }
 
-    fun loadModel(modelPath: String, modelId: String, maxContextLength: Int, threads: Int) {
-        val loadStart = System.currentTimeMillis()
-        _state.value = OrchestratorState.LoadingModel(modelId)
-
-        if (contextHandle != 0L) {
-            NativeInferenceEngine.destroyContext(contextHandle)
-            contextHandle = 0L
-            loadedModelId = null
-        }
-
-        val handle = NativeInferenceEngine.createContext(modelPath, maxContextLength, threads)
-        if (handle != 0L) {
-            contextHandle = handle
-            loadedModelId = modelId
-            _state.value = OrchestratorState.Idle
-            eventSink.onModelLoaded(modelId, System.currentTimeMillis() - loadStart)
-            Log.i(TAG, "Model loaded: $modelId handle=0x${handle.toString(16)}")
-        } else {
-            _state.value = OrchestratorState.Unavailable
-            eventSink.onModelLoadFailed(modelId, "createContext_returned_zero")
-            Log.e(TAG, "createContext returned 0 for model $modelId at $modelPath")
-        }
-    }
-
-    fun currentStatus(): EngineStatus = EngineStatus(
-        state = when (_state.value) {
-            is OrchestratorState.Idle -> EngineStateCode.IDLE
-            is OrchestratorState.Generating -> EngineStateCode.GENERATING
-            is OrchestratorState.LoadingModel -> EngineStateCode.LOADING_MODEL
-            is OrchestratorState.Unavailable -> EngineStateCode.UNAVAILABLE
-        },
-        loadedModelId = loadedModelId,
-        activeRequestCount = queue.pendingCount,
-    )
+    // endregion
 }

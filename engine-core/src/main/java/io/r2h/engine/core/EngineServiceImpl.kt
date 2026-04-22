@@ -182,6 +182,8 @@ class EngineServiceImpl(
         return buildTruthSnapshot()
     }
 
+    val engineTruthSnapshot: EngineTruthSnapshot get() = buildTruthSnapshot()
+
     override fun inferModal(request: ModalInferenceRequest, callback: IModalInferenceCallback) {
         val callerUid = Binder.getCallingUid()
         val caller = callerValidator.validate(callerUid)
